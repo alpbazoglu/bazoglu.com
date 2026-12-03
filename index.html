@@ -197,6 +197,7 @@ p{margin:0}
 .price.ask{font:400 15px/1.4 var(--fb);color:var(--ink-soft)}
 .skus{margin:4px 0 0;padding:0;list-style:none;font-size:14px;color:var(--ink-soft)}
 .skus li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:4px 0}
+.skus li span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 .pricenote{margin-top:24px;font-size:14px;color:var(--ink-soft)}
 
 /* lastikler */
@@ -1160,7 +1161,6 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
   var vehicle = null;    /* { label, make, model, year } when the size came from a vehicle */
   var fmt = new Intl.NumberFormat("tr-TR");
   var TL = function(n){ return fmt.format(n) + " TL"; };
-  var OE = /\*|\b(MO1?|MOE|AO1?|N[0-4]|N[A-G]0|VOL|T[0-2]|RO[12]|ZP|EMT|ACOUSTIC|SELFSEAL|POL|JLR|LR|MGT|K[12]|HN|HO|AR|AML|TPC|RG|OP|PE|GOE)\b/g;
 
   function key(w,a,r,c){ return w + "-" + a + "-" + r + (c ? "C" : ""); }
   function display(w,a,r,c){ return w + "/" + a + " R" + r + (c ? "C" : ""); }
@@ -1201,11 +1201,10 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
   }
   function selectedSize(){ return { w: +selW.value, a: +selA.value, r: +selR.value, c: isC() }; }
 
-  function skuLabel(sku, family){
-    var marks = (sku.desc.match(OE) || []).filter(function(m, i, arr){ return arr.indexOf(m) === i; });
-    /* ZP ve EMT ayrı kodlar, fiyatları farklı: her satırda hangisi olduğu yazar. */
-    var xl = /\bXL\b/.test(sku.desc) ? " XL" : "";
-    return sku.spec + xl + (marks.length ? ", " + marks.join(" ") : "");
+  /* Fiyat satırında lastiğin listedeki tam adı yazar (ZP, EMT, *, MOE dahil), karışmasın.
+     "TL" (tubeless) ve sondaki "MI" atılır, TL fiyatla karışmasın. */
+  function fullName(sku){
+    return sku.desc.replace(/\bXLTL\b/g, "XL").replace(/\bTL\b/g, " ").replace(/\s+MI\s*$/, "").replace(/(\d)ZR(\d)/, "$1 ZR$2").replace(/\s+/g, " ").trim();
   }
 
   function render(sz){
@@ -1255,14 +1254,14 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
           price.querySelectorAll("b[data-to]").forEach(countUp);
           if (h.size.skus.length){
             var ul = document.createElement("ul"); ul.className = "skus";
-            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.innerHTML = "<span>" + skuLabel(k, h.family) + "</span><span>" + TL(k.price) + "</span>"; ul.appendChild(li); });
+            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.innerHTML = "<span>" + fullName(k) + "</span><span>" + TL(k.price) + "</span>"; ul.appendChild(li); });
             cell.appendChild(ul);
           }
         } else {
           price.className = "price ask"; price.textContent = "Fiyat için WhatsApp'tan sor."; cell.appendChild(price);
         }
         var l2 = document.createElement("a"); l2.className = "tlink"; l2.target = "_blank"; l2.rel = "noopener";
-        var ptxt = h.size.price ? " Listede " + TL(h.size.price) + " görünüyor." : "";
+        var ptxt = h.size.price ? " Listede " + fullName(h.size.skus[0]) + " " + TL(h.size.price) + " görünüyor." : "";
         l2.href = waHref("Merhaba, " + disp + " Michelin " + h.family.name + " için stok ve fiyat sormak istiyorum." + ptxt + forVehicle); l2.textContent = "WhatsApp'tan sor";
         cell.appendChild(l2); grid.appendChild(cell);
       });
@@ -1415,7 +1414,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
       /* fiyat: ebat seçiliyse onun fiyatı, değilse ailenin en ucuzu */
       var fiyatlar = fam.sizes.map(function(s){ return s.price; }).filter(Boolean);
       var enUcuz = fiyatlar.length ? Math.min.apply(null, fiyatlar) : 0;
-      if (size && size.price) dFiyat.textContent = TL(size.price) + " · lastik başına, KDV dahil";
+      if (size && size.price) dFiyat.textContent = fullName(size.skus[0]) + " · " + TL(size.price) + " · lastik başına, KDV dahil";
       else if (enUcuz) dFiyat.textContent = fam.sizes.length + " ebat · " + TL(enUcuz) + "'den başlıyor";
       else dFiyat.textContent = fam.sizes.length + " ebat · fiyat için WhatsApp'tan sor";
 
