@@ -3,9 +3,12 @@
 //        ../../bazoglu-site/src/data/michelin-catalog.json (families + sizes from July list and michelin.com.tr)
 //   out: ../assets/michelin-catalog.json  with sizes[].price (lowest KDV-inclusive price) and sizes[].skus [{spec, price, desc}]
 // Sizes present in the September list but not in the catalog are added (source "pricelist-2026-09").
-// Run-flat SKUs (marked ZP or EMT — Michelin's two names for the same self-supporting casing) are split
-// out of their base family into a sibling family "<id>-zp" named "<Name> ZP", so the shop can sell them
-// by the name customers ask for. The sibling reuses the base family's render via `img`.
+// Run-flat SKUs are split out of their base family into one sibling family per marking:
+//   ZP  -> "<id>-zp"  named "<Name> ZP"
+//   EMT -> "<id>-emt" named "<Name> EMT"
+// ZP and EMT are separate codes at separate prices (in the same size they can be thousands of TL apart),
+// so they are never merged: the customer must see which one a price belongs to. Each SKU also keeps
+// its marking in `rf`. Siblings reuse the base family's render via `img`.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,25 +36,28 @@ function parseCsvLine(line) {
 const catalog = JSON.parse(readFileSync(CATALOG, "utf8"));
 const byId = new Map(catalog.families.map((f) => [f.id, f]));
 
-// ZP = Zero Pressure, EMT = Extended Mobility Technology. Both are Michelin run-flats; the list uses both.
+// ZP = Zero Pressure, EMT = Extended Mobility Technology. Both are Michelin run-flats, but different
+// codes at different prices, so each marking gets its own family. `runflat` holds the marking.
 const RUNFLAT = /\b(ZP|EMT)\b/;
-// Insert each ZP family right after its base family so the catalog stays grouped by pattern.
-function zpFamilyOf(base) {
-  const id = base.id + "-zp";
+// Insert each run-flat family right after its base family (EMT after ZP) so the catalog stays grouped.
+function rfFamilyOf(base, mark) {
+  const id = base.id + "-" + mark.toLowerCase();
   if (byId.has(id)) return byId.get(id);
   const fam = {
     id,
-    name: base.name + " ZP",
+    name: base.name + " " + mark,
     season: base.season,
     segment: base.segment,
-    runflat: true,
+    runflat: mark,
     img: base.id,            // no separate ZP render exists; the tread pattern is identical
     image: base.image,
     sources: ["pricelist-2026-09"],
     sizes: [],
   };
   byId.set(id, fam);
-  catalog.families.splice(catalog.families.indexOf(base) + 1, 0, fam);
+  const zp = mark === "EMT" ? byId.get(base.id + "-zp") : null;
+  const after = zp && catalog.families.includes(zp) ? zp : base;
+  catalog.families.splice(catalog.families.indexOf(after) + 1, 0, fam);
   return fam;
 }
 const lines = readFileSync(CSV, "utf8").replace(/^﻿/, "").split(/\r?\n/).filter(Boolean).slice(1);
@@ -68,7 +74,8 @@ for (const line of lines) {
   if (p.error) { unparsed.push(p); continue; }
   let fam = byId.get(p.family.id);
   if (!fam) { unparsed.push({ error: "family-not-in-catalog", desc }); continue; }
-  if (RUNFLAT.test(desc.toUpperCase())) { fam = zpFamilyOf(fam); runflat++; }
+  const rf = (desc.toUpperCase().match(RUNFLAT) || [])[1];
+  if (rf) { fam = rfFamilyOf(fam, rf); runflat++; }
   const k = keyOf(p.size);
   let size = fam.sizes.find((s) => s.key === k);
   if (!size) {
@@ -79,7 +86,7 @@ for (const line of lines) {
   const spec = `${p.size.loadIndex}${p.size.loadIndex2 ? "/" + p.size.loadIndex2 : ""}${p.size.speed}`;
   if (!size.specs.includes(spec)) size.specs.push(spec);
   size.skus = size.skus || [];
-  size.skus.push({ code: String(code), spec, price, desc: desc.replace(/\s+/g, " ").trim() });
+  size.skus.push({ code: String(code), spec, price, desc: desc.replace(/\s+/g, " ").trim(), ...(rf ? { rf } : {}) });
   priced++;
 }
 
@@ -98,7 +105,7 @@ const rimOf = (z) => Number(String(z.rim).replace(/[^0-9.]/g, ""));
 
 let labelled = 0, unlabelled = 0;
 for (const f of catalog.families) {
-  // a ZP family carries the base pattern's name on michelin.com.tr
+  // a ZP/EMT family carries the base pattern's name on michelin.com.tr
   const baseId = f.img || f.id;
   const baseName = (byId.get(baseId) || f).name;
   const c = crawlByName.get(normName(baseName));
@@ -123,17 +130,17 @@ for (const f of catalog.families) {
 
 // --- desen tanıtımı ---------------------------------------------------------------------
 // Her desenin ne işe yaradığı, dükkân dilinde. Michelin'in reklam metni değil; kaynağı
-// _sources/michelin/desen-bilgi.json. ZP ailesi taban desenin metnini devralır, üstüne
+// _sources/michelin/desen-bilgi.json. ZP/EMT ailesi taban desenin metnini devralır, üstüne
 // run-flat maddesi biner — çünkü müşteriye asıl anlatılması gereken fark odur.
 const bilgi = JSON.parse(readFileSync(BILGI, "utf8")).desenler;
-const ZP_NOKTA = "Run-flat (ZP): patlasa da sönmeden, düşük hızda yola devam edebilirsin";
+const RF_NOKTA = (m) => `Run-flat (${m}): patlasa da sönmeden, düşük hızda yola devam edebilirsin`;
 let anlatilan = 0;
 const anlatilmayan = [];
 for (const f of catalog.families) {
   const b = bilgi[f.img || f.id];
   if (!b) { anlatilmayan.push(f.id); continue; }
   f.tek = b.tek;
-  f.nokta = f.runflat ? [ZP_NOKTA, ...b.nokta.filter((n) => !/run-flat/i.test(n))] : b.nokta.slice();
+  f.nokta = f.runflat ? [RF_NOKTA(f.runflat), ...b.nokta.filter((n) => !/run-flat/i.test(n))] : b.nokta.slice();
   anlatilan++;
 }
 
