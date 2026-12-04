@@ -383,7 +383,8 @@ p{margin:0}
   .cell{display:grid;grid-template-columns:96px 1fr;gap:4px 16px;min-height:0;padding:16px}
   .cell img{grid-row:1/4;height:96px;width:96px;object-fit:contain}
   .cell h3{font-size:22px}
-  .cell .tlink{margin-top:4px}
+  .cell .tlink{margin-top:4px;grid-column:1/-1;justify-self:start}
+  .cell .skus{grid-column:1/-1}
   .hero-facts{gap:8px 20px}
 }
 @media (prefers-reduced-motion:reduce){
