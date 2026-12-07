@@ -165,6 +165,12 @@ p{margin:0}
 .ctoggle[aria-pressed="true"]{background:var(--yellow);border-color:var(--ink)}
 .finder-card .btn{margin-top:24px;width:100%}
 .finder-note{margin-top:12px;font-size:14px;color:var(--ink-soft)}
+.field input{width:100%;height:60px;padding:0 14px;font:700 34px/1 var(--fd);color:var(--ink);background:var(--card);border:1px solid var(--ink);border-radius:0;letter-spacing:.04em}
+.field input::placeholder{color:var(--ink-soft);opacity:.45}
+.cai-hit{margin-top:14px;padding:12px 14px;border-left:3px solid var(--yellow);background:var(--paper);font-size:15px;line-height:1.4;color:var(--ink)}
+.cai-hit b{display:block;font:700 22px/1.15 var(--fd)}
+.cai-hit a{color:inherit}
+.cai-hit:empty{display:none}
 .results{grid-column:1/13;margin-top:56px}
 .results h3{margin-bottom:24px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line)}
@@ -198,6 +204,9 @@ p{margin:0}
 .skus{margin:4px 0 0;padding:0;list-style:none;font-size:14px;color:var(--ink-soft)}
 .skus li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:4px 0}
 .skus li span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.skus .cai{display:block;margin-top:2px;font-size:12px;letter-spacing:.03em;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.skus li.hit{background:var(--yellow);color:var(--ink);margin:0 -8px;padding:6px 8px}
+.skus li.hit .cai{color:var(--ink)}
 .pricenote{margin-top:24px;font-size:14px;color:var(--ink-soft)}
 
 /* lastikler */
@@ -372,7 +381,8 @@ p{margin:0}
   .hero-cta .btn,.finder-card .btn,.panel .btn{width:100%}
   .finder-card{padding:20px}
   .vgrid{grid-template-columns:1fr}
-  .modes{gap:20px}
+  .modes{gap:18px}
+  .modes button{font-size:15px}
   .vsize{flex-wrap:wrap;gap:6px 14px}
   .vsize em{margin-left:0;width:100%}
   .finder-row{flex-direction:column;align-items:stretch}
@@ -709,6 +719,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
           <span class="ind" aria-hidden="true"></span>
           <button type="button" role="tab" id="modeSize" aria-selected="true" aria-controls="panelSize">Ölçüye göre</button>
           <button type="button" role="tab" id="modeVehicle" aria-selected="false" aria-controls="panelVehicle">Aracıma göre</button>
+          <button type="button" role="tab" id="modeCai" aria-selected="false" aria-controls="panelCai">CAI kodu</button>
         </div>
         <div id="panelSize" role="tabpanel" aria-labelledby="modeSize">
           <div class="finder-row">
@@ -731,6 +742,12 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
           </div>
           <div id="vResults" class="vresults" aria-live="polite"></div>
           <p class="finder-note" id="vNote">Marka, model ve yılı seç; aracının fabrika ebadını gösterelim. Aracın listede yoksa WhatsApp'tan yaz, biz bulalım.</p>
+        </div>
+        <div id="panelCai" role="tabpanel" aria-labelledby="modeCai" hidden>
+          <div class="field"><label for="caiInput">CAI ürün kodu</label><input id="caiInput" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="981113" aria-describedby="caiNote"></div>
+          <div id="caiOut" class="cai-hit" aria-live="polite"></div>
+          <button class="btn btn-yellow" type="submit" id="caiBtn">Bu kodun fiyatını göster</button>
+          <p class="finder-note" id="caiNote">CAI, Michelin'in ürün kodu. Faturada ve fiyat listemizde yazar.</p>
         </div>
       </form>
     </div>
@@ -1149,6 +1166,9 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
   var selW = document.getElementById("selW"), selA = document.getElementById("selA"), selR = document.getElementById("selR");
   var cToggle = document.getElementById("cToggle");
   var form = document.getElementById("finder");
+  var caiInput = document.getElementById("caiInput"), caiOut = document.getElementById("caiOut");
+  var caiIndex = {};     /* caiKey -> {family,size,sku} */
+  var hitCai = null;     /* aranan CAI: sonuçta o satır sarı yanar */
   var grid = document.getElementById("resultsGrid");
   var title = document.getElementById("resultsTitle");
   var sub = document.getElementById("resultsSub");
@@ -1255,14 +1275,15 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
           price.querySelectorAll("b[data-to]").forEach(countUp);
           if (h.size.skus.length){
             var ul = document.createElement("ul"); ul.className = "skus";
-            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.innerHTML = "<span>" + fullName(k) + "</span><span>" + TL(k.price) + "</span>"; ul.appendChild(li); });
+            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.innerHTML = "<span>" + fullName(k) + "<small class=\"cai\">CAI " + k.code + "</small></span><span>" + TL(k.price) + "</span>"; if (hitCai && caiKey(k.code) === hitCai) li.className = "hit"; ul.appendChild(li); });
             cell.appendChild(ul);
           }
         } else {
           price.className = "price ask"; price.textContent = "Fiyat için WhatsApp'tan sor."; cell.appendChild(price);
         }
         var l2 = document.createElement("a"); l2.className = "tlink"; l2.target = "_blank"; l2.rel = "noopener";
-        var ptxt = h.size.price ? " Listede " + fullName(h.size.skus[0]) + " " + TL(h.size.price) + " görünüyor." : "";
+        var waSku = (hitCai && h.size.skus && h.size.skus.filter(function(k){ return caiKey(k.code) === hitCai; })[0]) || (h.size.skus && h.size.skus[0]);
+        var ptxt = h.size.price ? " Listede " + fullName(waSku) + " (CAI " + waSku.code + ") " + TL(waSku.price) + " görünüyor." : "";
         l2.href = waHref("Merhaba, " + disp + " Michelin " + h.family.name + " için stok ve fiyat sormak istiyorum." + ptxt + forVehicle); l2.textContent = "WhatsApp'tan sor";
         cell.appendChild(l2); grid.appendChild(cell);
       });
@@ -1277,6 +1298,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
     families = data.families; priceList = data.priceList || null;
     families.forEach(function(f){
       f.sizes.forEach(function(s){
+        (s.skus || []).forEach(function(k){ caiIndex[caiKey(k.code)] = { family: f, size: s, sku: k }; });
         var k = s.key;
         (index[k] = index[k] || []).push({ family: f, size: s });
         var c = s.commercial ? 1 : 0;
@@ -1287,6 +1309,8 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
       });
     });
     var fromHash = parseKey(location.hash.replace(/^#/, ""));
+    var caiHash = /^#cai-(\d{1,7})$/i.exec(location.hash);
+    if (caiHash && caiIndex[caiKey(caiHash[1])]){ caiInput.value = caiHash[1]; setMode("cai"); caiPreview(); showCai(false); return; }
     if (fromHash && index[key(fromHash.w, fromHash.a, fromHash.r, fromHash.c)]) setSize(fromHash.w, fromHash.a, fromHash.r, fromHash.c);
     else setSize(225, 45, 18, false);
     render();
@@ -1307,7 +1331,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
     title.textContent = "";
   }
 
-  function manual(){ vehicle = null; }
+  function manual(){ vehicle = null; hitCai = null; }
   selW.addEventListener("change", function(){ manual(); fillAspects(); fillRims(); if (families) render(); });
   selA.addEventListener("change", function(){ manual(); fillRims(); if (families) render(); });
   selR.addEventListener("change", function(){ manual(); if (families) render(); });
@@ -1316,11 +1340,39 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
     cToggle.setAttribute("aria-pressed", String(!isC()));
     if (families){ fillWidths(); fillAspects(); fillRims(); render(); }
   });
+  /* CAI: Michelin'in ürün kodu. Listede baştaki sıfırlar düşmüş olabilir (014878 → 14878), o yüzden
+     karşılaştırma sıfırlar atılarak yapılır; müşteri ikisini de yazsa bulunur. */
+  function caiKey(c){ return String(c).replace(/\D/g, "").replace(/^0+/, ""); }
+  function caiPreview(){
+    var q = caiKey(caiInput.value), hit = q ? caiIndex[q] : null;
+    caiOut.innerHTML = "";
+    if (!q) return null;
+    if (hit){
+      var b = document.createElement("b"); b.textContent = fullName(hit.sku);
+      caiOut.appendChild(b);
+      caiOut.appendChild(document.createTextNode("CAI " + hit.sku.code + " · " + TL(hit.sku.price) + " · lastik başına, KDV dahil"));
+    } else if (q.length >= 4){
+      caiOut.appendChild(document.createTextNode("Bu CAI kodu listede yok. "));
+      var a = document.createElement("a"); a.className = "tlink"; a.target = "_blank"; a.rel = "noopener";
+      a.href = waHref("Merhaba, CAI " + caiInput.value.trim() + " kodlu Michelin lastiğin stok ve fiyatını sorabilir miyim?"); a.textContent = "WhatsApp'tan sor";
+      caiOut.appendChild(a);
+    }
+    return hit;
+  }
+  function showCai(scroll){
+    var hit = caiPreview();
+    if (!hit){ if (!caiOut.textContent) caiOut.textContent = "CAI kodunu yaz, ör. 981113."; return; }
+    vehicle = null; hitCai = caiKey(hit.sku.code); pendingFamily = hit.family.id;
+    setSize(hit.size.width, hit.size.aspect, hit.size.rim, hit.size.commercial); render();
+    if (scroll) scrollResults();
+  }
+  caiInput.addEventListener("input", caiPreview);
   function scrollResults(){ document.getElementById("results").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" }); }
   form.addEventListener("submit", function(ev){
     if (!families) return;
     ev.preventDefault();
     if (!panelVehicle.hidden) return;
+    if (!panelCai.hidden){ showCai(true); return; }
     manual(); render(); scrollResults();
   });
 
@@ -1332,7 +1384,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
   function gotoFamilySize(famId, sizeKey){
     var p = parseKey(sizeKey);
     if (!p || !families) return;
-    pendingFamily = famId; vehicle = null;
+    pendingFamily = famId; vehicle = null; hitCai = null;
     setMode("size"); setSize(p.w, p.a, p.r, p.c); render(); scrollResults();
   }
 
@@ -1415,7 +1467,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
       /* fiyat: ebat seçiliyse onun fiyatı, değilse ailenin en ucuzu */
       var fiyatlar = fam.sizes.map(function(s){ return s.price; }).filter(Boolean);
       var enUcuz = fiyatlar.length ? Math.min.apply(null, fiyatlar) : 0;
-      if (size && size.price) dFiyat.textContent = fullName(size.skus[0]) + " · " + TL(size.price) + " · lastik başına, KDV dahil";
+      if (size && size.price) dFiyat.textContent = fullName(size.skus[0]) + " · CAI " + size.skus[0].code + " · " + TL(size.price) + " · lastik başına, KDV dahil";
       else if (enUcuz) dFiyat.textContent = fam.sizes.length + " ebat · " + TL(enUcuz) + "'den başlıyor";
       else dFiyat.textContent = fam.sizes.length + " ebat · fiyat için WhatsApp'tan sor";
 
@@ -1459,17 +1511,18 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
   }
 
   /* Finder modes */
-  var modeSize = document.getElementById("modeSize"), modeVehicle = document.getElementById("modeVehicle");
-  var panelSize = document.getElementById("panelSize"), panelVehicle = document.getElementById("panelVehicle");
+  var modeSize = document.getElementById("modeSize"), modeVehicle = document.getElementById("modeVehicle"), modeCai = document.getElementById("modeCai");
+  var panelSize = document.getElementById("panelSize"), panelVehicle = document.getElementById("panelVehicle"), panelCai = document.getElementById("panelCai");
   function setMode(m){
-    var v = m === "vehicle";
-    modeSize.setAttribute("aria-selected", String(!v)); modeVehicle.setAttribute("aria-selected", String(v));
-    panelSize.hidden = v; panelVehicle.hidden = !v;
+    var v = m === "vehicle", c = m === "cai";
+    modeSize.setAttribute("aria-selected", String(!v && !c)); modeVehicle.setAttribute("aria-selected", String(v)); modeCai.setAttribute("aria-selected", String(c));
+    panelSize.hidden = v || c; panelVehicle.hidden = !v; panelCai.hidden = !c;
     placeInd(modeSize.parentElement);
     if (v) initVehicle();
   }
   modeSize.addEventListener("click", function(){ setMode("size"); });
   modeVehicle.addEventListener("click", function(){ setMode("vehicle"); });
+  modeCai.addEventListener("click", function(){ setMode("cai"); caiInput.focus(); });
   document.querySelectorAll('a[data-mode="vehicle"]').forEach(function(a){ a.addEventListener("click", function(){ setMode("vehicle"); }); });
 
   /* Vehicle mode: make → model → year → version → factory sizes. Data: assets/fitment (autoevolution, 2024-10). */
