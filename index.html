@@ -631,6 +631,8 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
 
 /* karta basılabildiği belli olsun */
 .rail-item,#resultsGrid .cell{cursor:pointer}
+#resultsGrid .skus li{transition:background-color .15s var(--ease)}
+#resultsGrid .skus li:not(.hit):hover{background:rgba(0,0,0,.04)}
 .rail-item{transition:border-color .2s var(--ease),background-color .2s var(--ease)}
 .rail-item:hover{border-color:var(--yellow);background:#202020}
 
@@ -1275,7 +1277,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
           price.querySelectorAll("b[data-to]").forEach(countUp);
           if (h.size.skus.length){
             var ul = document.createElement("ul"); ul.className = "skus";
-            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.innerHTML = "<span>" + fullName(k) + "<small class=\"cai\">CAI " + k.code + "</small></span><span>" + TL(k.price) + "</span>"; if (hitCai && caiKey(k.code) === hitCai) li.className = "hit"; ul.appendChild(li); });
+            h.size.skus.forEach(function(k){ var li = document.createElement("li"); li.setAttribute("data-cai", k.code); li.innerHTML = "<span>" + fullName(k) + "<small class=\"cai\">CAI " + k.code + "</small></span><span>" + TL(k.price) + "</span>"; if (hitCai && caiKey(k.code) === hitCai) li.className = "hit"; ul.appendChild(li); });
             cell.appendChild(ul);
           }
         } else {
@@ -1439,7 +1441,7 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
        gibi göstermek yanıltır. O yüzden ray kartı aileyi anlatır, ölçü sonucu
        ise o ebadın kendi fiyatını ve kendi etiketini gösterir.
        ctaKey: "Ebatları gör" düğmesinin gideceği ebat. */
-    function ac(famId, sizeKey, kaynak, ctaKey){
+    function ac(famId, sizeKey, kaynak, ctaKey, cai){
       if (!families) return;
       var fam = null;
       for (var i = 0; i < families.length; i++) if (families[i].id === famId) fam = families[i];
@@ -1467,13 +1469,18 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
       /* fiyat: ebat seçiliyse onun fiyatı, değilse ailenin en ucuzu */
       var fiyatlar = fam.sizes.map(function(s){ return s.price; }).filter(Boolean);
       var enUcuz = fiyatlar.length ? Math.min.apply(null, fiyatlar) : 0;
-      if (size && size.price) dFiyat.textContent = fullName(size.skus[0]) + " · CAI " + size.skus[0].code + " · " + TL(size.price) + " · lastik başına, KDV dahil";
+      /* hangi lastik: basılan satır, yoksa CAI ile aranan, yoksa en ucuzu */
+      var skus = (size && size.skus) || [], sku = null;
+      if (cai) sku = skus.filter(function(k){ return String(k.code) === String(cai); })[0];
+      if (!sku && hitCai) sku = skus.filter(function(k){ return caiKey(k.code) === hitCai; })[0];
+      if (!sku) sku = skus[0];
+      if (sku && sku.price) dFiyat.textContent = fullName(sku) + " · CAI " + sku.code + " · " + TL(sku.price) + " · lastik başına, KDV dahil";
       else if (enUcuz) dFiyat.textContent = fam.sizes.length + " ebat · " + TL(enUcuz) + "'den başlıyor";
       else dFiyat.textContent = fam.sizes.length + " ebat · fiyat için WhatsApp'tan sor";
 
       var hedefEbat = ctaKey || sizeKey || (fam.sizes.filter(function(s){ return s.price; })[0] || fam.sizes[0] || {}).key;
       dEbat.onclick = function(ev){ ev.preventDefault(); dlg.close(); gotoFamilySize(fam.id, hedefEbat); };
-      dWa.href = waHref("Merhaba, Michelin " + fam.name + (size ? " " + size.display : "") + " için stok ve fiyat sormak istiyorum.");
+      dWa.href = waHref("Merhaba, Michelin " + (sku ? fullName(sku) + " (CAI " + sku.code + ")" : fam.name + (size ? " " + size.display : "")) + " için stok ve fiyat sormak istiyorum.");
 
       origin(kaynak);
       dlg.showModal();
@@ -1499,7 +1506,8 @@ html.gsap-hero .hero-stage .floor{transform-origin:0 50%}
       }
       if (!famId) return;
       ev.preventDefault();
-      ac(famId, sizeKey, kart, ctaKey);
+      var satir = ev.target.closest(".skus li[data-cai]");
+      ac(famId, sizeKey, kart, ctaKey, satir ? satir.getAttribute("data-cai") : null);
     });
   } else {
     /* <dialog> yoksa eski davranış: doğrudan ebada git */
